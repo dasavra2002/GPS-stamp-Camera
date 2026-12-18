@@ -8,7 +8,7 @@ import android.graphics.Paint
 import kotlin.math.roundToInt
 
 /** Ways of taking several frames for one photo. */
-enum class MultiShotMode(val label: String, val frames: Int) {
+enum class MultiShotMode(override val label: String, val frames: Int) : com.geostamp.camera.data.Labeled {
     OFF("Off", 1),
     /** Three shots at −2, 0 and +2 EV merged with exposure fusion; works without a vendor HDR extension. */
     HDR_MERGE("HDR merge", 3),

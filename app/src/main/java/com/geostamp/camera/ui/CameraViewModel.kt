@@ -44,6 +44,8 @@ import com.geostamp.camera.data.GeofenceManager
 import com.geostamp.camera.data.GridType
 import com.geostamp.camera.data.ExtensionModeType
 import com.geostamp.camera.data.PhotoFormat
+import com.geostamp.camera.processing.LookPreset
+import com.geostamp.camera.processing.LookStore
 import com.geostamp.camera.processing.MultiShot
 import com.geostamp.camera.processing.MultiShotMode
 import com.geostamp.camera.data.SlowMoSpeed
@@ -188,6 +190,8 @@ class CameraViewModel(
 
     /** Phone tilt for auto-level; the screen starts and stops it with its lifecycle. */
     val tilt = com.geostamp.camera.processing.TiltSensor(app)
+    /** The imported custom LUT and the look settings. */
+    val looks = LookStore(app)
     /** True while the front camera is using the screen as a flash (the viewfinder turns white). */
     var screenFlash by mutableStateOf(false)
         private set
@@ -495,6 +499,12 @@ class CameraViewModel(
         }
     }
 
+    /** Next built-in look (and the custom LUT, once one is imported). */
+    fun cycleLook() {
+        cam.look = CameraCycles.nextLook(cam.look, looks.hasCustom)
+        if (cam.look == LookPreset.CUSTOM_LUT) toast("Custom LUT shows on the saved photo, not in the preview")
+    }
+
     fun cycleTimelapseInterval() {
         cam.timelapseIntervalSec = CameraCycles.nextTimelapseInterval(cam.timelapseIntervalSec)
     }
@@ -602,6 +612,8 @@ class CameraViewModel(
         val autoUpload = cam.autoDriveUpload
         /** Roll at the shutter, when auto-level is on. */
         val roll: Float? = if (cam.autoLevel) tilt.rollDegrees else null
+        /** Colour look, applied before the stamp. */
+        val look = looks.snapshot(cam)
 
         init {
             settings.nextNumber = settings.nextNumber + 1
@@ -623,7 +635,8 @@ class CameraViewModel(
     ) {
         BackgroundSaves.enqueue {
             try {
-                val frame = decode().let { f -> shot.roll?.let { MultiShot.level(f, it) } ?: f }
+                val leveled = decode().let { f -> shot.roll?.let { MultiShot.level(f, it) } ?: f }
+                val frame = LookStore.apply(leveled, shot.look, seed = shot.time.toEpochSecond())
                 val request = StampedCapture.Request(
                     frame = frame,
                     config = shot.config,
@@ -1164,6 +1177,11 @@ internal object CameraCycles {
         1 -> 3
         3 -> 5
         else -> 1
+    }
+
+    fun nextLook(l: LookPreset, hasCustom: Boolean): LookPreset {
+        val all = LookPreset.entries.filter { hasCustom || it != LookPreset.CUSTOM_LUT }
+        return all[(all.indexOf(l).coerceAtLeast(0) + 1) % all.size]
     }
 
     fun nextMultiShot(m: MultiShotMode) = MultiShotMode.entries[(m.ordinal + 1) % MultiShotMode.entries.size]

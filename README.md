@@ -103,6 +103,7 @@ flowchart TD
 - **Auto-level:** straightens photos to the horizon using the tilt sensor at the moment of the shot (tilts up to 30°).
 - **Front screen flash:** with flash on, the front camera lights faces with a full-brightness white screen.
 - **Clap shutter:** takes a photo on a clap or shout, for hands-free shots (photo mode only; nothing is recorded).
+- **Colour looks:** Natural, Vivid, Warm, Cool, Mono, Film and High contrast presets, fine-tuning (exposure, contrast, saturation, warmth, vignette, grain) and import of your own 3D `.cube` LUT. Tone and colour preview live; looks are applied before the stamp, so stamp text keeps its colours and "keep original" still saves the untouched photo.
 - **Preserve Settings:** 9 granular state persistence toggles ensuring mode, focal length, manual parameters, filters, and EV biases survive app restarts.
 
 ---
