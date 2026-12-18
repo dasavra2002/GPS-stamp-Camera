@@ -119,6 +119,24 @@ class CameraSettings(context: Context) {
     var pipMode by boolPref("pip_mode", false)
     var documentMode by boolPref("document_mode", false)
     var attendanceMode by boolPref("attendance_mode", false)
+    /** HDR merge / night stack: several frames combined on the phone into one photo. */
+    var multiShot by enumPref("multi_shot", com.geostamp.camera.processing.MultiShotMode.OFF, com.geostamp.camera.processing.MultiShotMode.entries)
+    /** Straighten photos to the horizon using the tilt sensor at the moment of the shot. */
+    var autoLevel by boolPref("auto_level", false)
+    /** Take a photo when the microphone hears a clap or shout. */
+    var loudNoiseShutter by boolPref("loud_noise_shutter", false)
+
+    // Colour look (applied to saved photos before the stamp)
+    var look by enumPref("look", com.geostamp.camera.processing.LookPreset.NATURAL, com.geostamp.camera.processing.LookPreset.entries)
+    /** 0–100: how strongly the look is applied. */
+    var lookStrength by intPref("look_strength", 100)
+    /** Fine-tuning on top of the preset, −100…100 (vignette and grain 0…100). */
+    var lookExposure by intPref("look_exposure", 0)
+    var lookContrast by intPref("look_contrast", 0)
+    var lookSaturation by intPref("look_saturation", 0)
+    var lookWarmth by intPref("look_warmth", 0)
+    var lookVignette by intPref("look_vignette", 0)
+    var lookGrain by intPref("look_grain", 0)
 
     // Video
     var videoRes by enumPref("video_res", VideoRes.FHD, VideoRes.entries)

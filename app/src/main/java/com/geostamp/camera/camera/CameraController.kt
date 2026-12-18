@@ -811,6 +811,36 @@ class CameraController(private val context: Context) {
         }
     }
 
+    /** Exposure-compensation range and step of the bound camera, or null if it can't shift exposure. */
+    fun exposureBracketRange(): Triple<Int, Int, Float>? {
+        val es = camera?.cameraInfo?.exposureState ?: return null
+        if (!es.isExposureCompensationSupported) return null
+        return Triple(es.exposureCompensationRange.lower, es.exposureCompensationRange.upper, es.exposureCompensationStep.toFloat())
+    }
+
+    /**
+     * Takes one photo per exposure-compensation index in [evIndices] (HDR merge), waiting for
+     * auto-exposure to settle before each, then puts compensation back to [restoreIndex].
+     */
+    suspend fun takeBracket(evIndices: List<Int>, restoreIndex: Int): List<CapturedPhoto> {
+        val cam = camera ?: throw IllegalStateException("Camera is not ready")
+        val shots = ArrayList<CapturedPhoto>(evIndices.size)
+        try {
+            for (i in evIndices) {
+                cam.cameraControl.setExposureCompensationIndex(i)
+                // The future completes when the new value reaches the camera; AE still needs a few frames to settle.
+                kotlinx.coroutines.delay(450)
+                shots += takePhoto()
+            }
+        } finally {
+            runCatching { cam.cameraControl.setExposureCompensationIndex(restoreIndex) }
+        }
+        return shots
+    }
+
+    /** [count] photos in quick succession at the same exposure (night stack). */
+    suspend fun takeSeries(count: Int): List<CapturedPhoto> = List(count) { takePhoto() }
+
     /** The resolution actually chosen by the camera, e.g. "4000x3000". */
     fun currentResolution(): Size? =
         (imageCapture?.resolutionInfo ?: videoCapture?.resolutionInfo)?.resolution

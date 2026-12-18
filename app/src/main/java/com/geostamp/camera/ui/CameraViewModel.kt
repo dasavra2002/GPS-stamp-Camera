@@ -42,7 +42,12 @@ import com.geostamp.camera.camera.WbMode
 import com.geostamp.camera.data.CameraSettings
 import com.geostamp.camera.data.GeofenceManager
 import com.geostamp.camera.data.GridType
+import com.geostamp.camera.data.ExtensionModeType
 import com.geostamp.camera.data.PhotoFormat
+import com.geostamp.camera.processing.LookPreset
+import com.geostamp.camera.processing.LookStore
+import com.geostamp.camera.processing.MultiShot
+import com.geostamp.camera.processing.MultiShotMode
 import com.geostamp.camera.data.SlowMoSpeed
 import com.geostamp.camera.data.SnapshotMode
 import com.geostamp.camera.data.StampConfig
@@ -85,6 +90,9 @@ sealed interface CameraEvent {
 }
 
 enum class CameraSheet { QUICK_SETTINGS, MORE }
+
+/** How long the white screen shows before a front-camera shot, so exposure can adjust. */
+private const val SCREEN_FLASH_SETTLE_MS = 600L
 
 /**
  * State and actions of the camera screen: lens and mode selection, binding, capture (photo, burst,
@@ -179,6 +187,14 @@ class CameraViewModel(
         private set
     var showGhostOverlay by mutableStateOf(cam.ghostOverlay)
     var ghostAlpha by mutableFloatStateOf(0.4f)
+
+    /** Phone tilt for auto-level; the screen starts and stops it with its lifecycle. */
+    val tilt = com.geostamp.camera.processing.TiltSensor(app)
+    /** The imported custom LUT and the look settings. */
+    val looks = LookStore(app)
+    /** True while the front camera is using the screen as a flash (the viewfinder turns white). */
+    var screenFlash by mutableStateOf(false)
+        private set
 
     private var timelapseJob: Job? = null
     private var timerJob: Job? = null
@@ -476,6 +492,19 @@ class CameraViewModel(
         cam.burstCount = CameraCycles.nextBurstCount(cam.burstCount)
     }
 
+    fun cycleMultiShot() {
+        cam.multiShot = CameraCycles.nextMultiShot(cam.multiShot)
+        if (cam.multiShot != MultiShotMode.OFF && !multiShotActive) {
+            toast("${cam.multiShot.label} works with normal JPEG photos (turn off RAW, HDR, Night or Selfie PiP)", long = true)
+        }
+    }
+
+    /** Next built-in look (and the custom LUT, once one is imported). */
+    fun cycleLook() {
+        cam.look = CameraCycles.nextLook(cam.look, looks.hasCustom)
+        if (cam.look == LookPreset.CUSTOM_LUT) toast("Custom LUT shows on the saved photo, not in the preview")
+    }
+
     fun cycleTimelapseInterval() {
         cam.timelapseIntervalSec = CameraCycles.nextTimelapseInterval(cam.timelapseIntervalSec)
     }
@@ -581,6 +610,10 @@ class CameraViewModel(
         val cropRatio = if (photoCrop) cam.photoAspect.ratio else null
         val keepOriginal = cam.keepOriginal
         val autoUpload = cam.autoDriveUpload
+        /** Roll at the shutter, when auto-level is on. */
+        val roll: Float? = if (cam.autoLevel) tilt.rollDegrees else null
+        /** Colour look, applied before the stamp. */
+        val look = looks.snapshot(cam)
 
         init {
             settings.nextNumber = settings.nextNumber + 1
@@ -602,8 +635,10 @@ class CameraViewModel(
     ) {
         BackgroundSaves.enqueue {
             try {
+                val leveled = decode().let { f -> shot.roll?.let { MultiShot.level(f, it) } ?: f }
+                val frame = LookStore.apply(leveled, shot.look, seed = shot.time.toEpochSecond())
                 val request = StampedCapture.Request(
-                    frame = decode(),
+                    frame = frame,
                     config = shot.config,
                     data = shot.data,
                     time = shot.time,
@@ -666,6 +701,7 @@ class CameraViewModel(
                 saveStampedLater(shot, jpeg, cleanup = { tmp.delete() }) { PhotoComposer.decodeFile(app, tmp) }
             }
             PhotoFormat.JPEG -> {
+                if (multiShotActive && captureMultiShot(lens, cam.multiShot)) return
                 val photo = controller.takePhoto()
                 val shot = PendingShot(lens)
                 showCaptured(photo.jpeg, photo.rotationDegrees)
@@ -705,6 +741,64 @@ class CameraViewModel(
         }
     }
 
+    /** HDR merge / night stack apply to plain JPEG photos (not with a vendor extension or Selfie PiP). */
+    val multiShotActive
+        get() = cam.multiShot != MultiShotMode.OFF && !mode.isVideo && cam.photoExtension == ExtensionModeType.NONE &&
+            bind?.hdrLabel == null && (bind?.format ?: PhotoFormat.JPEG) == PhotoFormat.JPEG && !cam.pipMode
+
+    /**
+     * Takes the frames of an HDR merge or night stack and queues the merge on the save thread.
+     * Returns false (so a normal photo is taken) when the camera can't do it.
+     */
+    private suspend fun captureMultiShot(lens: LensInfo, multi: MultiShotMode): Boolean {
+        val shot: PendingShot
+        val frames: List<CapturedPhoto> = when (multi) {
+            MultiShotMode.OFF -> return false
+            MultiShotMode.HDR_MERGE -> {
+                if (manual.exposureManual) {
+                    toast("HDR merge needs auto exposure, so this is a normal photo")
+                    return false
+                }
+                val (lo, hi, step) = controller.exposureBracketRange() ?: run {
+                    toast("This camera can't shift exposure, so this is a normal photo")
+                    return false
+                }
+                busyText = "HDR merge · hold still"
+                shot = PendingShot(lens)
+                val now = manual.ev.coerceIn(lo, hi)
+                controller.takeBracket(MultiShot.bracketIndices(step, lo, hi, now), now)
+            }
+            MultiShotMode.NIGHT_STACK -> {
+                busyText = "Night stack · hold still"
+                shot = PendingShot(lens)
+                controller.takeSeries(multi.frames)
+            }
+        }
+        busyText = ""
+        val first = frames.first()
+        showCaptured(first.jpeg, first.rotationDegrees)
+        val documentMode = cam.documentMode
+        saveStampedLater(shot, first.jpeg, first.rotationDegrees) {
+            val jpegs = frames.map { it.jpeg }
+            var bmp = if (multi == MultiShotMode.HDR_MERGE) MultiShot.mergeHdr(jpegs, first.rotationDegrees)
+            else MultiShot.stackNight(jpegs, first.rotationDegrees)
+            if (documentMode) {
+                val enhanced = PhotoComposer.applyDocumentEnhancement(bmp)
+                if (enhanced !== bmp && !bmp.isRecycled) bmp.recycle()
+                bmp = enhanced
+            }
+            bmp
+        }
+        return true
+    }
+
+    /** Front camera with flash on (or on auto in dim light): light the subject with a white screen. */
+    private fun wantsScreenFlash(lens: LensInfo): Boolean = lens.isFront && when (flash) {
+        ImageCapture.FLASH_MODE_ON -> true
+        ImageCapture.FLASH_MODE_AUTO -> (controller.readout.value.iso ?: 0) >= 800
+        else -> false
+    }
+
     /** Busy only while the camera takes each shot; stamping and saving carry on in the background. */
     private suspend fun executeCapture(owner: LifecycleOwner, lens: LensInfo, count: Int) {
         busy = true
@@ -713,7 +807,18 @@ class CameraViewModel(
                 // No card over the viewfinder for normal shots: the shutter ring and blink say enough.
                 busyText = ""
                 BackgroundSaves.awaitRoom()
-                capturePhoto(owner, lens)
+                if (wantsScreenFlash(lens)) {
+                    screenFlash = true
+                    try {
+                        // Give auto-exposure time to adjust to the bright screen.
+                        delay(SCREEN_FLASH_SETTLE_MS)
+                        capturePhoto(owner, lens)
+                    } finally {
+                        screenFlash = false
+                    }
+                } else {
+                    capturePhoto(owner, lens)
+                }
                 if (i < count) delay(150)
             }
         } catch (e: Exception) {
@@ -1073,6 +1178,13 @@ internal object CameraCycles {
         3 -> 5
         else -> 1
     }
+
+    fun nextLook(l: LookPreset, hasCustom: Boolean): LookPreset {
+        val all = LookPreset.entries.filter { hasCustom || it != LookPreset.CUSTOM_LUT }
+        return all[(all.indexOf(l).coerceAtLeast(0) + 1) % all.size]
+    }
+
+    fun nextMultiShot(m: MultiShotMode) = MultiShotMode.entries[(m.ordinal + 1) % MultiShotMode.entries.size]
 
     fun nextTimelapseInterval(s: Int) = when (s) {
         1 -> 2

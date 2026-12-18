@@ -128,6 +128,9 @@ import com.geostamp.camera.data.VideoAspect
 import com.geostamp.camera.data.VideoCodec
 import com.geostamp.camera.data.VideoRes
 import com.geostamp.camera.data.VolumeButtonAction
+import com.geostamp.camera.processing.LookPreset
+import com.geostamp.camera.processing.LookStore
+import com.geostamp.camera.processing.MultiShotMode
 import com.geostamp.camera.data.WatermarkStyle
 import com.geostamp.camera.location.BluetoothGpsManager
 import com.geostamp.camera.stamp.FrameWatermarkRenderer
@@ -586,6 +589,38 @@ private fun CameraTabContent(cam: CameraSettings?) {
                 ChoiceRow("Photo Aspect Ratio", cam.photoAspect, PhotoAspect.entries) { cam.photoAspect = it }
                 ChoiceRow("Timer Delay", cam.timerSeconds, listOf(0, 3, 5, 10)) { cam.timerSeconds = it }
                 ChoiceRow("Burst Multiplier", cam.burstCount, listOf(1, 3, 5, 10)) { cam.burstCount = it }
+            }
+        }
+
+        item(key = "capture_processing_card") {
+            SettingsGroupCard(title = "Capture processing") {
+                ChoiceRow("Multi-shot", cam.multiShot, MultiShotMode.entries) { cam.multiShot = it }
+                Text(
+                    "HDR merge blends three exposures; Night stack averages six frames to cut noise. Hold the phone still. Works with JPEG photos.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                ToggleRow(
+                    title = "Auto-level",
+                    subtitle = "Straighten photos to the horizon (tilts up to 30°), cropping the edges",
+                    checked = cam.autoLevel,
+                    onCheckedChange = { cam.autoLevel = it },
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+                ToggleRow(
+                    title = "Clap shutter",
+                    subtitle = "Take a photo on a clap or shout (photo mode; needs the microphone, nothing is recorded)",
+                    checked = cam.loudNoiseShutter,
+                    onCheckedChange = { cam.loudNoiseShutter = it },
+                )
+            }
+        }
+
+        item(key = "color_look_card") {
+            SettingsGroupCard(title = "Colour look") {
+                ColorLookSettings(cam)
             }
         }
 
@@ -1370,5 +1405,82 @@ private fun OfflineMapPackRow(settings: StampSettings, data: com.geostamp.camera
                 Text("Download Site Map Pack (3 km radius)")
             }
         }
+    }
+}
+
+
+/** Look preset, strength, fine-tuning and the custom .cube LUT. */
+@Composable
+private fun ColorLookSettings(cam: CameraSettings) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = remember { LookStore(context) }
+    var hasCustom by remember { mutableStateOf(store.hasCustom) }
+    val importLut = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { store.import(uri) } }
+            result.onSuccess { title ->
+                hasCustom = true
+                cam.look = LookPreset.CUSTOM_LUT
+                Toast.makeText(context, "Imported $title", Toast.LENGTH_SHORT).show()
+            }.onFailure {
+                Toast.makeText(context, "Couldn't import LUT: ${it.message}", Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+    val presets = LookPreset.entries.filter { hasCustom || it != LookPreset.CUSTOM_LUT }
+    ChoiceRow("Look", cam.look, presets) { cam.look = it }
+    Text(
+        "Applied to saved photos before the stamp is drawn. \"Keep original\" still saves the untouched camera photo.",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+    )
+    LookSlider("Strength", cam.lookStrength, 0..100) { cam.lookStrength = it }
+    LookSlider("Exposure", cam.lookExposure, -100..100) { cam.lookExposure = it }
+    LookSlider("Contrast", cam.lookContrast, -100..100) { cam.lookContrast = it }
+    LookSlider("Saturation", cam.lookSaturation, -100..100) { cam.lookSaturation = it }
+    LookSlider("Warmth", cam.lookWarmth, -100..100) { cam.lookWarmth = it }
+    LookSlider("Vignette", cam.lookVignette, 0..100) { cam.lookVignette = it }
+    LookSlider("Grain", cam.lookGrain, 0..100) { cam.lookGrain = it }
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        OutlinedButton(onClick = { importLut.launch(arrayOf("*/*")) }) {
+            Text(if (hasCustom) "Replace .cube LUT" else "Import .cube LUT")
+        }
+        if (hasCustom) {
+            TextButton(onClick = {
+                store.remove()
+                hasCustom = false
+                if (cam.look == LookPreset.CUSTOM_LUT) cam.look = LookPreset.NATURAL
+            }) { Text("Remove LUT") }
+        }
+        TextButton(onClick = {
+            cam.lookStrength = 100
+            cam.lookExposure = 0; cam.lookContrast = 0; cam.lookSaturation = 0
+            cam.lookWarmth = 0; cam.lookVignette = 0; cam.lookGrain = 0
+        }) { Text("Reset") }
+    }
+}
+
+@Composable
+private fun LookSlider(label: String, value: Int, range: IntRange, onChange: (Int) -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                if (range.first < 0 && value > 0) "+$value" else "$value",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { onChange(it.toInt()) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+        )
     }
 }

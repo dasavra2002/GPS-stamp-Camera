@@ -2,6 +2,9 @@ package com.geostamp.camera.ui
 
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
+import android.view.View
 import android.view.MotionEvent
 import android.view.ScaleGestureDetector
 import android.widget.Toast
@@ -37,6 +40,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +59,8 @@ import com.geostamp.camera.data.FrameGuide
 import com.geostamp.camera.data.StampConfig
 import com.geostamp.camera.data.StampPosition
 import com.geostamp.camera.data.WatermarkStyle
+import com.geostamp.camera.processing.ColorLook
+import com.geostamp.camera.processing.LookStore
 import com.geostamp.camera.ui.theme.CameraColors
 
 /** The live preview with every overlay drawn on it: guides, stamp preview, meters and status. */
@@ -176,10 +182,32 @@ internal fun CameraViewfinder(
 @SuppressLint("ClickableViewAccessibility")
 @Composable
 private fun CameraPreview(controller: CameraController, cam: CameraSettings) {
+    // A look's tone and colour show live through a colour filter. That needs the TextureView
+    // preview, so the faster SurfaceView is only swapped out while a look is on.
+    val recipe = cam.look.recipe + LookStore.fineTune(cam)
+    val strength = cam.lookStrength / 100f
+    val tinted = recipe.hasTone && strength > 0f
+    val matrix = if (tinted) ColorLook.previewMatrix(recipe, strength) else null
+    key(tinted) {
+        PreviewSurface(controller, cam, matrix)
+    }
+}
+
+@SuppressLint("ClickableViewAccessibility")
+@Composable
+private fun PreviewSurface(controller: CameraController, cam: CameraSettings, colorMatrix: FloatArray?) {
     AndroidView(
         modifier = Modifier.fillMaxSize(),
+        update = { view ->
+            if (colorMatrix != null) {
+                view.setLayerType(View.LAYER_TYPE_HARDWARE, Paint().apply { colorFilter = ColorMatrixColorFilter(colorMatrix) })
+            } else {
+                view.setLayerType(View.LAYER_TYPE_NONE, null)
+            }
+        },
         factory = { ctx ->
             PreviewView(ctx).apply {
+                if (colorMatrix != null) implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                 scaleType = PreviewView.ScaleType.FILL_CENTER
                 controller.surfaceProvider = surfaceProvider
                 val scaleDetector = ScaleGestureDetector(ctx, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {

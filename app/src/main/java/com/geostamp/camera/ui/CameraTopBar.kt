@@ -23,6 +23,10 @@ import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Badge
 import androidx.compose.material.icons.filled.BurstMode
+import androidx.compose.material.icons.filled.CropRotate
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.HdrStrong
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.FlashAuto
 import androidx.compose.material.icons.filled.FlashOff
@@ -65,6 +69,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.geostamp.camera.camera.CaptureMode
+import com.geostamp.camera.processing.LookPreset
+import com.geostamp.camera.processing.MultiShotMode
 import com.geostamp.camera.data.ExtensionModeType
 import com.geostamp.camera.data.GridType
 import com.geostamp.camera.data.PhotoAspect
@@ -425,6 +431,15 @@ private fun quickSettingsTiles(vm: CameraViewModel, openSettings: () -> Unit): L
                 })
                 add(Tile(if (cam.timerSeconds > 0) "Timer ${cam.timerSeconds}s" else "Timer", Icons.Filled.Timer, cam.timerSeconds > 0, idle, vm::cycleTimer))
                 add(Tile(if (cam.burstCount > 1) "Burst ${cam.burstCount}×" else "Burst", Icons.Filled.BurstMode, cam.burstCount > 1, idle, vm::cycleBurst))
+                add(Tile(
+                    if (cam.multiShot == MultiShotMode.OFF) "Multi-shot" else cam.multiShot.label,
+                    if (cam.multiShot == MultiShotMode.NIGHT_STACK) Icons.Filled.NightsStay else Icons.Filled.HdrStrong,
+                    cam.multiShot != MultiShotMode.OFF,
+                    idle,
+                    vm::cycleMultiShot,
+                ))
+                add(Tile(if (cam.look == LookPreset.NATURAL) "Look" else cam.look.label, Icons.Filled.Palette, cam.look != LookPreset.NATURAL, idle, vm::cycleLook))
+                add(Tile("Auto-level", Icons.Filled.CropRotate, cam.autoLevel, idle && vm.tilt.available) { cam.autoLevel = !cam.autoLevel })
             }
             CaptureMode.TIMELAPSE ->
                 add(Tile("Every ${cam.timelapseIntervalSec}s", Icons.Filled.Timer, true, !vm.isTimelapseActive, vm::cycleTimelapseInterval))
@@ -459,6 +474,7 @@ private fun moreTools(vm: CameraViewModel, onVoiceNote: () -> Unit, onOpenGaller
             add(Tile("Punch in", Icons.Filled.Badge, cam.attendanceMode, !isRecording, vm::toggleAttendanceMode))
             add(Tile("Selfie PiP", Icons.Filled.PictureInPicture, cam.pipMode, vm.lenses.size > 1 && !isRecording) { cam.pipMode = !cam.pipMode })
             add(Tile("Document", Icons.Filled.Description, cam.documentMode, !isRecording) { cam.documentMode = !cam.documentMode })
+            add(Tile("Clap shutter", Icons.Filled.Hearing, cam.loudNoiseShutter, !isRecording) { cam.loudNoiseShutter = !cam.loudNoiseShutter })
         }
         if (!vm.mode.isVideo) {
             add(Tile("Voice note", Icons.Filled.Mic, false, idle, onVoiceNote))
