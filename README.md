@@ -97,6 +97,12 @@ flowchart TD
 - **Slow-Motion Capture Mode:** High-speed capture sessions at `2× (60fps)`, `4× (120fps)`, and `8× (240fps)` with live telemetry and speed burn-in.
 - **Time-Lapse Mode:** Configurable interval timer (1s, 2s, 5s, 10s, 30s) burning progressive timestamps and coordinate tracking into every frame.
 - **Picture-in-Picture (PiP):** Dual-camera overlay capturing front selfie and rear site environment concurrently.
+- **Multi-shot processing (works on any phone, no vendor extension needed):**
+  - **HDR merge:** three shots at −2, 0 and +2 EV, aligned (median-threshold bitmaps) and blended with exposure fusion.
+  - **Night stack:** six shots aligned and averaged on the phone to cut noise, with ghost rejection for anything that moved.
+- **Auto-level:** straightens photos to the horizon using the tilt sensor at the moment of the shot (tilts up to 30°).
+- **Front screen flash:** with flash on, the front camera lights faces with a full-brightness white screen.
+- **Clap shutter:** takes a photo on a clap or shout, for hands-free shots (photo mode only; nothing is recorded).
 - **Preserve Settings:** 9 granular state persistence toggles ensuring mode, focal length, manual parameters, filters, and EV biases survive app restarts.
 
 ---

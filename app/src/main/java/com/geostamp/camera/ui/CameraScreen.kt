@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.view.OrientationEventListener
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,10 +24,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -38,6 +42,7 @@ import com.geostamp.camera.data.CameraSettings
 import com.geostamp.camera.data.GeofenceManager
 import com.geostamp.camera.data.StampDataRepository
 import com.geostamp.camera.data.StampSettings
+import com.geostamp.camera.processing.LoudNoiseTrigger
 import kotlinx.coroutines.flow.SharedFlow
 
 @Composable
@@ -110,6 +115,50 @@ fun CameraScreen(
         vm.renderStampPreview(config, vm.landscape)
     }
 
+    // Auto-level reads the tilt sensor only while the camera is on screen.
+    val autoLevel = vm.cam.autoLevel
+    DisposableEffect(owner, autoLevel) {
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_RESUME -> if (autoLevel) vm.tilt.start()
+                Lifecycle.Event.ON_PAUSE -> vm.tilt.stop()
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose {
+            owner.lifecycle.removeObserver(obs)
+            vm.tilt.stop()
+        }
+    }
+
+    // Clap / loud-noise shutter: listens only in photo mode, while the camera is on screen.
+    val noiseScope = rememberCoroutineScope()
+    val noiseTrigger = remember(vm) {
+        LoudNoiseTrigger(context) { if (!vm.busy && vm.timerCountdown == null && vm.sheet == null) vm.shoot(owner) }
+    }
+    val listenForNoise = vm.cam.loudNoiseShutter && vm.mode == CaptureMode.PHOTO && vm.micGranted
+    LaunchedEffect(vm.cam.loudNoiseShutter) {
+        if (vm.cam.loudNoiseShutter && !vm.micGranted) micLauncher.launch(Manifest.permission.RECORD_AUDIO)
+    }
+    DisposableEffect(owner, listenForNoise) {
+        val obs = LifecycleEventObserver { _, e ->
+            when (e) {
+                Lifecycle.Event.ON_RESUME -> if (listenForNoise) noiseTrigger.start(noiseScope)
+                Lifecycle.Event.ON_PAUSE -> noiseTrigger.stop()
+                else -> Unit
+            }
+        }
+        owner.lifecycle.addObserver(obs)
+        onDispose {
+            owner.lifecycle.removeObserver(obs)
+            noiseTrigger.stop()
+        }
+    }
+
+    // Front "flash": full brightness while the screen is white.
+    ScreenFlashBrightness(vm.screenFlash)
+
     LaunchedEffect(volumeKeyTrigger) {
         volumeKeyTrigger?.collect { vm.onVolumeKey(it, owner) }
     }
@@ -124,44 +173,65 @@ fun CameraScreen(
 
     val iconRotation = rememberIconRotation(vm.deviceTurn)
     CompositionLocalProvider(LocalIconRotation provides iconRotation, LocalDeviceTurn provides vm.deviceTurn) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-        ) {
-            Box(
+        Box(Modifier.fillMaxSize()) {
+            Column(
                 Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding(),
-            ) {
-                CameraTopBar(vm, onOpenSettings)
-            }
-
-            GeofenceSection(vm, data.latitude, data.longitude)
-
-            if (vm.showProBar) ProInfoBar(vm)
-
-            // Viewfinder, with the quick-settings grid and the tools sheet opening over it.
-            Box(
-                Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                    .fillMaxSize()
+                    .background(Color.Black),
             ) {
                 Box(
                     Modifier
-                        .align(Alignment.TopCenter)
-                        .aspectRatio(1f / vm.nativeRatio),
+                        .fillMaxWidth()
+                        .statusBarsPadding(),
                 ) {
-                    CameraViewfinder(vm, config, modifier = Modifier.fillMaxSize())
-                    if (vm.openPanel != null) {
-                        Box(Modifier.align(Alignment.BottomCenter)) { OpenControlPanel(vm) }
-                    }
+                    CameraTopBar(vm, onOpenSettings)
                 }
 
-                CameraSheets(vm, onOpenSettings, onOpenGallery, startVoiceNote)
-            }
+                GeofenceSection(vm, data.latitude, data.longitude)
 
-            CameraBottomDeck(vm, onShutter)
+                if (vm.showProBar) ProInfoBar(vm)
+
+                // Viewfinder, with the quick-settings grid and the tools sheet opening over it.
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .aspectRatio(1f / vm.nativeRatio),
+                    ) {
+                        CameraViewfinder(vm, config, modifier = Modifier.fillMaxSize())
+                        if (vm.openPanel != null) {
+                            Box(Modifier.align(Alignment.BottomCenter)) { OpenControlPanel(vm) }
+                        }
+                    }
+
+                    CameraSheets(vm, onOpenSettings, onOpenGallery, startVoiceNote)
+                }
+
+                CameraBottomDeck(vm, onShutter)
+            }
+            if (vm.screenFlash) {
+                Box(Modifier.fillMaxSize().background(Color.White))
+            }
+        }
+    }
+}
+
+/** Turns the screen to full brightness while [on], for the front camera's screen flash. */
+@Composable
+private fun ScreenFlashBrightness(on: Boolean) {
+    val activity = LocalContext.current.findActivity() ?: return
+    DisposableEffect(activity, on) {
+        val window = activity.window
+        val before = window.attributes.screenBrightness
+        if (on) {
+            window.attributes = window.attributes.apply { screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_FULL }
+        }
+        onDispose {
+            if (on) window.attributes = window.attributes.apply { screenBrightness = before }
         }
     }
 }

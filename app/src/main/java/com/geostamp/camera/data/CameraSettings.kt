@@ -119,6 +119,12 @@ class CameraSettings(context: Context) {
     var pipMode by boolPref("pip_mode", false)
     var documentMode by boolPref("document_mode", false)
     var attendanceMode by boolPref("attendance_mode", false)
+    /** HDR merge / night stack: several frames combined on the phone into one photo. */
+    var multiShot by enumPref("multi_shot", com.geostamp.camera.processing.MultiShotMode.OFF, com.geostamp.camera.processing.MultiShotMode.entries)
+    /** Straighten photos to the horizon using the tilt sensor at the moment of the shot. */
+    var autoLevel by boolPref("auto_level", false)
+    /** Take a photo when the microphone hears a clap or shout. */
+    var loudNoiseShutter by boolPref("loud_noise_shutter", false)
 
     // Video
     var videoRes by enumPref("video_res", VideoRes.FHD, VideoRes.entries)
