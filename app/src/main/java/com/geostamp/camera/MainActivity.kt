@@ -282,7 +282,7 @@ private fun PermissionScreen(showSettings: Boolean, onRequest: () -> Unit, onGal
                         modifier = Modifier.padding(bottom = 16.dp),
                     )
                     Text(
-                        "GeoStamp Camera",
+                        "GeoStamp Classic",
                         style = MaterialTheme.typography.headlineSmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold,

@@ -5,6 +5,13 @@
 [![Material 3](https://img.shields.io/badge/UI-Material%203%20(Material%20You)-indigo.svg)](https://m3.material.io)
 [![License](https://img.shields.io/badge/License-Apache%202.0-lightgrey.svg)](LICENSE)
 
+> **Which app should I install?** This is **GeoStamp Classic**, the original app. It runs on
+> Android 8.0+ (API 26) and on 32-bit phones. Phones with **Android 11 or later and a 64-bit
+> processor** should use the newer [GeoStamp Camera (Photon edition)](https://github.com/dasavra2002/geostamp-photon-camera),
+> which has a stronger camera engine and gets all new features. Classic gets bug fixes and small
+> geotagging updates only. The two apps have different app IDs (`com.geostamp.camera` and
+> `com.geostamp.photon`), so both can be installed side by side.
+
 An enterprise-grade, professional GPS-stamp camera and proof-of-work inspection platform for Android. Built with **Kotlin**, **Jetpack Compose (Material 3)**, **CameraX 1.5**, and **Camera2 Interop**, it combines Blackmagic-style manual cinematography controls with hardware-signed, verifiable geolocation stamping, multi-sensor telemetry, on-device AI vision, offline map pre-caching, and automated compliance reporting.
 
 ---
